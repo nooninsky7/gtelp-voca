@@ -29,7 +29,7 @@
 
   // DOM 로드 완료 후 초기화
   document.addEventListener('DOMContentLoaded', () => {
-    const APP_CURRENT_VER = 'v4.4.1_20261125_1710';
+    const APP_CURRENT_VER = 'v4.4.2_20261223_1505';
     try {
       const installedVer = localStorage.getItem('voca_installed_ver');
       if (installedVer !== APP_CURRENT_VER) {
@@ -3612,7 +3612,7 @@
     });
 
     if (prevAns) {
-      showParaExplanation(prevAns.isCorrect, prevAns.correct, q);
+      showParaExplanation(prevAns.isCorrect, prevAns.correct, q, prevAns.options || options, prevAns.selected || '');
     } else {
       // 해설창 숨김
       document.getElementById('paraExplanationBox').classList.add('hidden');
@@ -3662,33 +3662,169 @@
     speak(correct);
 
     // 해설 표시
-    showParaExplanation(isCorrect, correct, q);
+    showParaExplanation(isCorrect, correct, q, options, selected);
     saveCurrentLearningSession();
   }
 
-  function showParaExplanation(isCorrect, correct, q) {
+  function showParaExplanation(isCorrect, correct, q, options = [], selectedWrong = '') {
     const box = document.getElementById('paraExplanationBox');
     const statusEl = document.getElementById('paraFeedbackStatus');
     box.classList.remove('hidden');
 
+    const ansState = (activeQuiz.userAnswers && activeQuiz.userAnswers[activeQuiz.currentIndex]) ? activeQuiz.userAnswers[activeQuiz.currentIndex] : null;
+    const resolvedOptions = (Array.isArray(options) && options.length > 0) ? options : (ansState && Array.isArray(ansState.options) ? ansState.options : []);
+    const userWrongWord = selectedWrong || (ansState ? ansState.selected : '');
+    const escapeAttr = (str) => String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
     if (isCorrect) {
-      box.className = 'p-4 rounded-2xl border space-y-3 bg-emerald-50/70 border-emerald-200 fade-in';
-      statusEl.innerHTML = `<span class="text-emerald-700 font-bold"><i class="fa-solid fa-circle-check"></i> 정답입니다! "${q.word}" ≒ "${correct}"</span>`;
+      box.className = 'p-4 rounded-2xl border space-y-3 bg-emerald-50/60 border-emerald-200 fade-in';
+      statusEl.innerHTML = `<span class="text-emerald-600"><i class="fa-solid fa-circle-check text-lg"></i> 정답입니다! "${q.word}" ≒ <strong>"${correct}"</strong></span>`;
     } else {
-      box.className = 'p-4 rounded-2xl border space-y-3 bg-rose-50/70 border-rose-200 fade-in';
-      statusEl.innerHTML = `<span class="text-rose-700 font-bold"><i class="fa-solid fa-circle-xmark"></i> 오답! "${q.word}"의 올바른 동의어는 "${correct}"입니다.</span>`;
+      box.className = 'p-4 rounded-2xl border space-y-3 bg-rose-50/60 border-rose-200 fade-in';
+      statusEl.innerHTML = `
+        <div class="space-y-1.5 w-full">
+          <div class="text-rose-600 font-bold"><i class="fa-solid fa-circle-xmark text-lg"></i> 아쉽네요! "${q.word}"의 동의어는 <strong>"${correct}"</strong>입니다.</div>
+          ${userWrongWord && userWrongWord !== correct ? `
+            <div class="flex items-center justify-between p-2 rounded-xl bg-white border border-rose-200 text-xs gap-2">
+              <span class="text-slate-700 truncate">헷갈렸던 보기 <strong>"${userWrongWord}"</strong>를 복습하시겠습니까?</span>
+              <button type="button" onclick="window.addWordToConfusionFolder('${escapeAttr(userWrongWord)}')" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] shadow-xs shrink-0 active:scale-95 transition">
+                + 혼동장 자동 보관
+              </button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    // 정답(문제 단어) 전체 상세정보 열기 버튼
+    const openTargetBtn = document.getElementById('paraBtnOpenTargetDetail');
+    if (openTargetBtn) {
+      openTargetBtn.onclick = () => window.openQuizOptionDetail(q.id, q.word, q.meaning);
+    }
+
+    // 정답 동의어 발음 버튼
+    const ttsTargetBtn = document.getElementById('paraTtsTargetWordBtn');
+    if (ttsTargetBtn) {
+      ttsTargetBtn.onclick = () => speak(correct);
+    }
+
+    // 예문 영역 (4지선다와 동일)
+    const exEn = document.getElementById('paraExampleEn');
+    const exKo = document.getElementById('paraExampleKo');
+    const exTtsBtn = document.getElementById('paraTtsExampleBtn');
+    if (exEn && exKo) {
+      if (q.exampleEn) {
+        exEn.innerHTML = `<span class="underline">${q.exampleEn}</span>`;
+        exEn.onclick = () => speak(q.exampleEn);
+        if (exTtsBtn) {
+          exTtsBtn.classList.remove('hidden');
+          exTtsBtn.onclick = () => speak(q.exampleEn);
+        }
+        exKo.textContent = q.exampleKo || '';
+      } else {
+        exEn.textContent = '등록된 예문이 없습니다.';
+        exKo.textContent = '';
+        exEn.onclick = null;
+        if (exTtsBtn) {
+          exTtsBtn.classList.add('hidden');
+          exTtsBtn.onclick = null;
+        }
+      }
+    }
+
+    // 보기 4단어 뜻풀이 리스트 (4지선다와 동일한 오른손잡이 터치 최적화 카드 + 미등록 동의어 원형 역탐색)
+    const reviewList = document.getElementById('paraReviewOptionsList');
+    if (reviewList) {
+      reviewList.innerHTML = resolvedOptions.map(opt => {
+        const optWord = typeof opt === 'string' ? opt : (opt && opt.word ? opt.word : '');
+        const optLower = optWord.trim().toLowerCase();
+        const isTarget = optLower === (correct || '').trim().toLowerCase();
+
+        const registeredItem = words.find(w => w && w.word && w.word.toLowerCase() === optLower);
+        const parentItem = !registeredItem
+          ? (isTarget ? q : words.find(w => Array.isArray(w.paraphrase) && w.paraphrase.some(p => (p || '').trim().toLowerCase() === optLower)))
+          : null;
+
+        let optDef = '';
+        if (isTarget) {
+          optDef = registeredItem
+            ? registeredItem.meaning
+            : `${q.meaning || ''}${q.word ? ` (${q.word} 동의어)` : ''}`;
+        } else if (registeredItem) {
+          optDef = registeredItem.meaning;
+        } else if (parentItem) {
+          optDef = `${parentItem.meaning || ''} (${parentItem.word} 동의어)`;
+        } else {
+          optDef = '뜻 미등록 (상세 보기에서 확인)';
+        }
+
+        const safeOptWord = escapeAttr(optWord);
+        const safeDefForAttr = escapeAttr(optDef);
+        const registeredId = registeredItem ? registeredItem.id : '';
+        const contextParentId = parentItem ? parentItem.id : (isTarget ? q.id : '');
+
+        const originItem = registeredItem || parentItem;
+        let originBadgeHtml = '';
+        if (!isTarget) {
+          if (originItem && originItem.day && originItem.day !== '기출 혼동어휘') {
+            const titleMsg = registeredItem
+              ? `'${optWord}'는 이미 [${originItem.day}]에 정식 수록된 단어입니다`
+              : `'${optWord}'는 [${originItem.day}] '${originItem.word}'의 동의어입니다`;
+            originBadgeHtml = `<span class="px-2 py-1 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-[11px] border border-indigo-200" title="${escapeAttr(titleMsg)}">${originItem.day}</span>`;
+          } else if (originItem && originItem.day === '기출 혼동어휘') {
+            originBadgeHtml = `<span class="px-2 py-1 rounded-xl bg-rose-50 text-rose-700 font-bold text-[11px] border border-rose-200">혼동장</span>`;
+          } else {
+            originBadgeHtml = `
+              <button type="button" onclick="event.stopPropagation(); window.addWordToConfusionFolder('${safeOptWord}', '${safeDefForAttr}')" class="px-2 py-1 rounded-xl bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-700 font-bold text-xs flex items-center gap-1 transition shadow-2xs border border-rose-200 cursor-pointer active:scale-95" title="'${safeOptWord}' 단어를 [기출 혼동어휘]에 신규 보관">
+                <i class="fa-solid fa-plus text-[10px]"></i>
+                <span>혼동장</span>
+              </button>
+            `;
+          }
+        }
+
+        return `
+          <div class="flex items-center justify-between p-3 rounded-2xl ${
+            isTarget ? 'bg-emerald-100/80 border-emerald-300 text-emerald-950 font-bold' : 'bg-white border-slate-200 hover:border-amber-300 text-slate-700'
+          } border shadow-xs transition gap-2 cursor-pointer group active:scale-[0.99]" onclick="window.openQuizOptionDetail('${escapeAttr(registeredId)}', '${safeOptWord}', '${safeDefForAttr}', '${escapeAttr(contextParentId)}')">
+            
+            <div class="flex items-center gap-2 flex-1 min-w-0">
+              <div class="min-w-0">
+                <span class="font-black text-slate-900 tracking-tight text-sm">${optWord}</span>
+                <span class="text-slate-600 text-xs truncate ml-1">: ${optDef}</span>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${isTarget ? '<span class="text-[10px] bg-emerald-600 text-white px-2 py-0.5 rounded-full font-black mr-0.5">정답</span>' : ''}
+              
+              <button type="button" class="px-2 py-1 rounded-xl bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white font-bold text-xs flex items-center justify-center transition shadow-2xs border border-amber-200 cursor-pointer active:scale-95 touch-manipulation" title="'${safeOptWord}' 발음 듣기" onclick="event.stopPropagation(); window.speakText('${safeOptWord}', event)">
+                <i class="fa-solid fa-volume-high text-[11px]"></i>
+              </button>
+              
+              <button type="button" onclick="event.stopPropagation(); window.openQuizOptionDetail('${escapeAttr(registeredId)}', '${safeOptWord}', '${safeDefForAttr}', '${escapeAttr(contextParentId)}')" class="px-2.5 py-1 rounded-xl ${
+                isTarget ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-700'
+              } font-bold text-xs flex items-center gap-1 transition shadow-xs border border-amber-200 cursor-pointer active:scale-95 touch-manipulation" title="'${safeOptWord}' 상세 예문/파생어/암기팁 보기">
+                <i class="fa-solid fa-book-open text-[11px]"></i>
+                <span>상세</span>
+              </button>
+              ${originBadgeHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
     }
 
     // 전체 동의어 목록 (모든 동의어 단어 상세정보 팝업 & 발음 버튼 & '상세' 명칭 통일)
     const synList = document.getElementById('paraAllSynonyms');
     synList.innerHTML = q.paraphrase.map(p => {
       const cleanP = (p || '').trim();
-      const safeP = cleanP.replace(/'/g, "\\'");
+      const safeP = escapeAttr(cleanP);
       const found = words.find(w => w && w.word && w.word.toLowerCase() === cleanP.toLowerCase());
       const idParam = found ? found.id : '';
       return `
         <div class="inline-flex items-center rounded-xl bg-amber-100 text-amber-950 border border-amber-300 shadow-xs hover:bg-amber-200 transition text-xs font-bold overflow-hidden">
-          <button type="button" class="px-2.5 py-1.5 flex items-center gap-1.5 hover:text-amber-900 cursor-pointer active:scale-95 touch-manipulation" onclick="event.stopPropagation(); window.openQuizOptionDetail('${idParam}', '${safeP}', '', '${q.id}')" title="'${cleanP}' 단어 상세정보 보기">
+          <button type="button" class="px-2.5 py-1.5 flex items-center gap-1.5 hover:text-amber-900 cursor-pointer active:scale-95 touch-manipulation" onclick="event.stopPropagation(); window.openQuizOptionDetail('${escapeAttr(idParam)}', '${safeP}', '', '${escapeAttr(q.id)}')" title="'${safeP}' 단어 상세정보 보기">
             <i class="fa-solid fa-book-open text-[11px] text-amber-700 pointer-events-none"></i>
             <span class="pointer-events-none">${cleanP}</span>
             <span class="text-[10px] bg-amber-400 text-amber-950 font-black px-1.5 py-0.2 rounded pointer-events-none">상세</span>
@@ -3699,6 +3835,30 @@
         </div>
       `;
     }).join('');
+
+    // 출제 팁 & 핵심 포인트 (4지선다와 동일)
+    const tipSection = document.getElementById('paraTipSection');
+    const tipText = document.getElementById('paraTipText');
+    if (tipSection && tipText) {
+      if (q.memo && q.memo.trim()) {
+        tipSection.classList.remove('hidden');
+        tipText.textContent = q.memo;
+      } else if (q.relatedForms && q.relatedForms !== '-' && q.relatedForms.trim()) {
+        tipSection.classList.remove('hidden');
+        tipText.innerHTML = `<strong>[파생어/형태]</strong> ${q.relatedForms}`;
+      } else if (Array.isArray(q.paraphrase) && q.paraphrase.length > 0) {
+        tipSection.classList.remove('hidden');
+        tipText.innerHTML = `<strong>[핵심 동의어]</strong> ${q.word} ≒ ${q.paraphrase.join(', ')}`;
+      } else {
+        tipSection.classList.remove('hidden');
+        tipText.innerHTML = `<strong>[지텔프 핵심 어휘]</strong> "${q.word}" (${q.partOfSpeech || '어휘'}) - 주요 뜻: ${q.meaning}`;
+      }
+    }
+
+    // 모바일에서 풀이 직후 해설창이 한눈에 보이도록 자동 부드러운 스크롤
+    setTimeout(() => {
+      box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 120);
 
     // 이전 문제 버튼
     const prevBtn = document.getElementById('btnPrevParaQuestion');
@@ -3725,7 +3885,7 @@
       if (activeQuiz.currentIndex === activeQuiz.questionList.length - 1) {
         nextBtnText.textContent = '퀴즈 완료 (종료)';
       } else {
-        nextBtnText.textContent = '다음 문제로';
+        nextBtnText.textContent = '다음 문제로 넘어가기';
       }
     }
     if (nextBtn) {
@@ -3896,7 +4056,7 @@
     if (!parent) {
       if (currentTab === 'flashcard' && flashcardDeck && flashcardDeck[flashcardCurrentIndex]) {
         parent = flashcardDeck[flashcardCurrentIndex];
-      } else if (currentTab === 'quiz' && activeQuiz && activeQuiz.questionList) {
+      } else if ((currentTab === 'quiz' || currentTab === 'paraphrase-quiz') && activeQuiz && activeQuiz.questionList) {
         parent = activeQuiz.questionList[activeQuiz.currentIndex];
       } else if (currentTab === 'cloze-quiz' && activeClozeQuiz && activeClozeQuiz.questionList) {
         parent = activeClozeQuiz.questionList[activeClozeQuiz.currentIndex];

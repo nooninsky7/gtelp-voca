@@ -944,15 +944,52 @@
           <!-- 보기 -->
           <div id="paraOptionsContainer" class="grid grid-cols-1 gap-2.5"></div>
 
-          <!-- 해설창 -->
-          <div id="paraExplanationBox" class="hidden p-4 rounded-2xl border space-y-3">
-            <div id="paraFeedbackStatus" class="font-black text-sm"></div>
+          <!-- 풀이 직후 상세 해설창 (4지선다와 동일한 구성) -->
+          <div id="paraExplanationBox" class="hidden p-4 rounded-2xl border space-y-3 transition-all duration-300">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <span id="paraFeedbackStatus" class="font-black text-sm flex items-center gap-1.5 flex-1 min-w-0"></span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button id="paraBtnOpenTargetDetail" type="button" class="text-xs font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1 bg-white border border-amber-300 px-2.5 py-1 rounded-lg shadow-2xs hover:bg-amber-50 transition cursor-pointer">
+                  <i class="fa-solid fa-book-open text-[10px]"></i> 정답 전체상세
+                </button>
+                <button id="paraTtsTargetWordBtn" type="button" class="text-xs font-bold text-amber-700 hover:text-amber-900 flex items-center gap-1 bg-amber-100/80 px-2.5 py-1 rounded-lg cursor-pointer">
+                  <i class="fa-solid fa-volume-high"></i> 정답 발음
+                </button>
+              </div>
+            </div>
+
+            <!-- 예문 영역 -->
+            <div id="paraExampleSection" class="p-3 bg-white/80 rounded-xl text-xs space-y-1 border border-slate-100">
+              <div class="flex items-start justify-between gap-2">
+                <span id="paraExampleEn" class="font-semibold text-slate-800 cursor-pointer hover:text-amber-700 flex items-center gap-1"></span>
+                <button id="paraTtsExampleBtn" type="button" class="text-slate-400 hover:text-amber-600 cursor-pointer shrink-0 mt-0.5" title="예문 발음">
+                  <i class="fa-solid fa-volume-high"></i>
+                </button>
+              </div>
+              <div id="paraExampleKo" class="text-slate-500"></div>
+            </div>
+
+            <!-- 보기 4단어 즉시 뜻풀이 목록 (오른손잡이 터치 최적화) -->
+            <div class="space-y-1.5 pt-1">
+              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">보기 단어 뜻풀이 (터치 시 상세 / 소리)</div>
+              <div id="paraReviewOptionsList" class="space-y-1 text-xs"></div>
+            </div>
+
+            <!-- 전체 동의어/패러프레이징 목록 -->
             <div class="p-3 bg-white rounded-xl text-xs space-y-1.5 border border-slate-100">
               <div class="font-bold text-slate-700">전체 동의어/패러프레이징 목록:</div>
               <div id="paraAllSynonyms" class="flex flex-wrap gap-1.5"></div>
             </div>
-            <button id="btnNextParaQuestion" class="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
-              다음 문제로 <i class="fa-solid fa-arrow-right"></i>
+
+            <!-- 핵심 포인트 -->
+            <div id="paraTipSection" class="text-xs bg-amber-50 text-amber-900 p-2.5 rounded-xl border border-amber-200">
+              <span class="font-bold"><i class="fa-solid fa-lightbulb text-amber-500"></i> 핵심 포인트:</span>
+              <span id="paraTipText"></span>
+            </div>
+
+            <!-- 다음 문제 넘어가기 버튼 -->
+            <button id="btnNextParaQuestion" type="button" class="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+              <span id="btnNextParaQuestionText">다음 문제로 넘어가기</span> <i class="fa-solid fa-arrow-right"></i>
             </button>
           </div>
         </div>
@@ -1536,7 +1573,7 @@
   </div>
 
   <!-- 스크립트 연결 -->
-  <script src="data.js"></script>
-  <script src="app.js"></script>
+  <script src="data.js?v=4.4.2"></script>
+  <script src="app.js?v=4.4.2"></script>
 </body>
 </html>
