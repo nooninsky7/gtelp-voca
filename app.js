@@ -29,7 +29,7 @@
 
   // DOM 로드 완료 후 초기화
   document.addEventListener('DOMContentLoaded', () => {
-    const APP_CURRENT_VER = 'v4.4.2_20261223_1505';
+    const APP_CURRENT_VER = 'v4.4.3_20261223_1516';
     try {
       const installedVer = localStorage.getItem('voca_installed_ver');
       if (installedVer !== APP_CURRENT_VER) {
@@ -567,7 +567,10 @@
     'paraphrase-quiz': 'gtelp_active_para_session'
   };
 
-  // --- 4대 학습 모드별 영구 진행도 매퍼 (LocalStorage) ---
+  let isRestoringSession = false;
+  const studyProgressCache = {};
+
+  // --- 4대 학습 모드별 영구 진행도 매퍼 (LocalStorage + 인메모리 캐시) ---
   function getStudyItemKey(type) {
     if (type === 'flashcard') return FC_PROGRESS_KEY;
     if (type === 'standard' || type === 'quiz') return QUIZ_PROGRESS_KEY;
@@ -576,24 +579,31 @@
   }
 
   function getStudyItemProgressMap(type) {
+    const key = getStudyItemKey(type);
+    if (studyProgressCache[key]) return studyProgressCache[key];
     try {
-      const raw = localStorage.getItem(getStudyItemKey(type));
-      return raw ? JSON.parse(raw) : {};
+      const raw = localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : {};
+      studyProgressCache[key] = (parsed && typeof parsed === 'object') ? parsed : {};
+      return studyProgressCache[key];
     } catch (e) {
-      return {};
+      studyProgressCache[key] = {};
+      return studyProgressCache[key];
     }
   }
 
   function saveStudyItemProgress(type, scope, data) {
     if (!scope) return;
     try {
+      const key = getStudyItemKey(type);
       const map = getStudyItemProgressMap(type);
       map[scope] = {
         ...(map[scope] || {}),
         ...data,
         updatedAt: Date.now()
       };
-      localStorage.setItem(getStudyItemKey(type), JSON.stringify(map));
+      studyProgressCache[key] = map;
+      localStorage.setItem(key, JSON.stringify(map));
     } catch (e) {}
   }
 
@@ -610,10 +620,12 @@
   function clearStudyItemProgress(type, scope) {
     if (!scope) return;
     try {
+      const key = getStudyItemKey(type);
       const map = getStudyItemProgressMap(type);
       if (map[scope]) {
         delete map[scope];
-        localStorage.setItem(getStudyItemKey(type), JSON.stringify(map));
+        studyProgressCache[key] = map;
+        localStorage.setItem(key, JSON.stringify(map));
       }
     } catch (e) {}
   }
@@ -636,126 +648,137 @@
     return data ? (data.index || 0) : 0;
   }
 
-  function saveCurrentLearningSession() {
+  function saveCurrentLearningSession(onlyTab = null) {
+    if (isRestoringSession) return;
     try {
+      const shouldSave = (tabName) => !onlyTab || onlyTab === tabName;
+
       // 1. 일반 4지선다 퀴즈
-      const quizActive = document.getElementById('quizActiveCard');
-      if (quizActive && !quizActive.classList.contains('hidden') && activeQuiz && activeQuiz.type === 'standard' && activeQuiz.questionList && activeQuiz.questionList.length > 0) {
-        const data = {
-          tab: 'quiz',
-          type: 'standard',
-          currentScope: activeQuiz.currentScope,
-          scopeLabel: activeQuiz.scopeLabel,
-          questionList: activeQuiz.questionList,
-          currentIndex: activeQuiz.currentIndex,
-          score: activeQuiz.score,
-          correctCount: activeQuiz.correctCount,
-          wrongList: activeQuiz.wrongList,
-          answered: activeQuiz.answered,
-          userAnswers: activeQuiz.userAnswers || {},
-          savedAt: Date.now()
-        };
-        localStorage.setItem(SESSION_KEYS.quiz, JSON.stringify(data));
-        localStorage.setItem(SESSION_KEY, JSON.stringify(data));
-        saveStudyItemProgress('standard', activeQuiz.currentScope, {
-          index: activeQuiz.currentIndex,
-          total: activeQuiz.questionList.length,
-          questionList: activeQuiz.questionList,
-          score: activeQuiz.score,
-          correctCount: activeQuiz.correctCount,
-          wrongList: activeQuiz.wrongList,
-          answered: activeQuiz.answered,
-          userAnswers: activeQuiz.userAnswers || {},
-          scopeLabel: activeQuiz.scopeLabel
-        });
+      if (shouldSave('quiz')) {
+        const quizActive = document.getElementById('quizActiveCard');
+        if (quizActive && !quizActive.classList.contains('hidden') && activeQuiz && activeQuiz.type === 'standard' && activeQuiz.questionList && activeQuiz.questionList.length > 0) {
+          const data = {
+            tab: 'quiz',
+            type: 'standard',
+            currentScope: activeQuiz.currentScope,
+            scopeLabel: activeQuiz.scopeLabel,
+            questionList: activeQuiz.questionList,
+            currentIndex: activeQuiz.currentIndex,
+            score: activeQuiz.score,
+            correctCount: activeQuiz.correctCount,
+            wrongList: activeQuiz.wrongList,
+            answered: activeQuiz.answered,
+            userAnswers: activeQuiz.userAnswers || {},
+            savedAt: Date.now()
+          };
+          localStorage.setItem(SESSION_KEYS.quiz, JSON.stringify(data));
+          localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+          saveStudyItemProgress('standard', activeQuiz.currentScope, {
+            index: activeQuiz.currentIndex,
+            total: activeQuiz.questionList.length,
+            questionList: activeQuiz.questionList,
+            score: activeQuiz.score,
+            correctCount: activeQuiz.correctCount,
+            wrongList: activeQuiz.wrongList,
+            answered: activeQuiz.answered,
+            userAnswers: activeQuiz.userAnswers || {},
+            scopeLabel: activeQuiz.scopeLabel
+          });
+        }
       }
 
       // 2. 문장 빈칸 퀴즈 (Cloze)
-      const clozeActive = document.getElementById('clozeActiveCard');
-      if (clozeActive && !clozeActive.classList.contains('hidden') && activeClozeQuiz && activeClozeQuiz.questionList && activeClozeQuiz.questionList.length > 0) {
-        const data = {
-          tab: 'cloze-quiz',
-          type: 'cloze',
-          currentScope: activeClozeQuiz.currentScope,
-          scopeLabel: activeClozeQuiz.scopeLabel,
-          questionList: activeClozeQuiz.questionList,
-          currentIndex: activeClozeQuiz.currentIndex,
-          score: activeClozeQuiz.score,
-          correctCount: activeClozeQuiz.correctCount,
-          wrongList: activeClozeQuiz.wrongList,
-          answered: activeClozeQuiz.answered,
-          userAnswers: activeClozeQuiz.userAnswers || {},
-          savedAt: Date.now()
-        };
-        localStorage.setItem(SESSION_KEYS['cloze-quiz'], JSON.stringify(data));
-        localStorage.setItem(SESSION_KEY, JSON.stringify(data));
-        saveStudyItemProgress('cloze', activeClozeQuiz.currentScope, {
-          index: activeClozeQuiz.currentIndex,
-          total: activeClozeQuiz.questionList.length,
-          questionList: activeClozeQuiz.questionList,
-          score: activeClozeQuiz.score,
-          correctCount: activeClozeQuiz.correctCount,
-          wrongList: activeClozeQuiz.wrongList,
-          answered: activeClozeQuiz.answered,
-          userAnswers: activeClozeQuiz.userAnswers || {},
-          scopeLabel: activeClozeQuiz.scopeLabel
-        });
+      if (shouldSave('cloze-quiz')) {
+        const clozeActive = document.getElementById('clozeActiveCard');
+        if (clozeActive && !clozeActive.classList.contains('hidden') && activeClozeQuiz && activeClozeQuiz.questionList && activeClozeQuiz.questionList.length > 0) {
+          const data = {
+            tab: 'cloze-quiz',
+            type: 'cloze',
+            currentScope: activeClozeQuiz.currentScope,
+            scopeLabel: activeClozeQuiz.scopeLabel,
+            questionList: activeClozeQuiz.questionList,
+            currentIndex: activeClozeQuiz.currentIndex,
+            score: activeClozeQuiz.score,
+            correctCount: activeClozeQuiz.correctCount,
+            wrongList: activeClozeQuiz.wrongList,
+            answered: activeClozeQuiz.answered,
+            userAnswers: activeClozeQuiz.userAnswers || {},
+            savedAt: Date.now()
+          };
+          localStorage.setItem(SESSION_KEYS['cloze-quiz'], JSON.stringify(data));
+          localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+          saveStudyItemProgress('cloze', activeClozeQuiz.currentScope, {
+            index: activeClozeQuiz.currentIndex,
+            total: activeClozeQuiz.questionList.length,
+            questionList: activeClozeQuiz.questionList,
+            score: activeClozeQuiz.score,
+            correctCount: activeClozeQuiz.correctCount,
+            wrongList: activeClozeQuiz.wrongList,
+            answered: activeClozeQuiz.answered,
+            userAnswers: activeClozeQuiz.userAnswers || {},
+            scopeLabel: activeClozeQuiz.scopeLabel
+          });
+        }
       }
 
       // 3. 패러프레이징 퀴즈
-      const paraActive = document.getElementById('paraActiveCard');
-      if (paraActive && !paraActive.classList.contains('hidden') && activeQuiz && activeQuiz.type === 'paraphrase' && activeQuiz.questionList && activeQuiz.questionList.length > 0) {
-        const data = {
-          tab: 'paraphrase-quiz',
-          type: 'paraphrase',
-          currentScope: activeQuiz.currentScope,
-          scopeLabel: activeQuiz.scopeLabel,
-          questionList: activeQuiz.questionList,
-          currentIndex: activeQuiz.currentIndex,
-          score: activeQuiz.score,
-          correctCount: activeQuiz.correctCount,
-          wrongList: activeQuiz.wrongList,
-          answered: activeQuiz.answered,
-          userAnswers: activeQuiz.userAnswers || {},
-          savedAt: Date.now()
-        };
-        localStorage.setItem(SESSION_KEYS['paraphrase-quiz'], JSON.stringify(data));
-        localStorage.setItem(SESSION_KEY, JSON.stringify(data));
-        saveStudyItemProgress('paraphrase', activeQuiz.currentScope, {
-          index: activeQuiz.currentIndex,
-          total: activeQuiz.questionList.length,
-          questionList: activeQuiz.questionList,
-          score: activeQuiz.score,
-          correctCount: activeQuiz.correctCount,
-          wrongList: activeQuiz.wrongList,
-          answered: activeQuiz.answered,
-          userAnswers: activeQuiz.userAnswers || {},
-          scopeLabel: activeQuiz.scopeLabel
-        });
+      if (shouldSave('paraphrase-quiz')) {
+        const paraActive = document.getElementById('paraActiveCard');
+        if (paraActive && !paraActive.classList.contains('hidden') && activeQuiz && activeQuiz.type === 'paraphrase' && activeQuiz.questionList && activeQuiz.questionList.length > 0) {
+          const data = {
+            tab: 'paraphrase-quiz',
+            type: 'paraphrase',
+            currentScope: activeQuiz.currentScope,
+            scopeLabel: activeQuiz.scopeLabel,
+            questionList: activeQuiz.questionList,
+            currentIndex: activeQuiz.currentIndex,
+            score: activeQuiz.score,
+            correctCount: activeQuiz.correctCount,
+            wrongList: activeQuiz.wrongList,
+            answered: activeQuiz.answered,
+            userAnswers: activeQuiz.userAnswers || {},
+            savedAt: Date.now()
+          };
+          localStorage.setItem(SESSION_KEYS['paraphrase-quiz'], JSON.stringify(data));
+          localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+          saveStudyItemProgress('paraphrase', activeQuiz.currentScope, {
+            index: activeQuiz.currentIndex,
+            total: activeQuiz.questionList.length,
+            questionList: activeQuiz.questionList,
+            score: activeQuiz.score,
+            correctCount: activeQuiz.correctCount,
+            wrongList: activeQuiz.wrongList,
+            answered: activeQuiz.answered,
+            userAnswers: activeQuiz.userAnswers || {},
+            scopeLabel: activeQuiz.scopeLabel
+          });
+        }
       }
 
       // 4. 플래시카드
-      const fcActive = document.getElementById('flashcardActiveCard');
-      if (fcActive && !fcActive.classList.contains('hidden') && flashcardDeck && flashcardDeck.length > 0 && flashcardCurrentIndex < flashcardDeck.length) {
-        const data = {
-          tab: 'flashcard',
-          type: 'flashcard',
-          scope: flashcardCurrentScope,
-          deck: flashcardDeck,
-          currentIndex: flashcardCurrentIndex,
-          known: flashcardKnown,
-          unknown: flashcardUnknown,
-          savedAt: Date.now()
-        };
-        localStorage.setItem(SESSION_KEYS.flashcard, JSON.stringify(data));
-        localStorage.setItem(SESSION_KEY, JSON.stringify(data));
-        saveStudyItemProgress('flashcard', flashcardCurrentScope, {
-          index: flashcardCurrentIndex,
-          total: flashcardDeck.length,
-          deck: flashcardDeck,
-          known: flashcardKnown,
-          unknown: flashcardUnknown
-        });
+      if (shouldSave('flashcard')) {
+        const fcActive = document.getElementById('flashcardActiveCard');
+        if (fcActive && !fcActive.classList.contains('hidden') && flashcardDeck && flashcardDeck.length > 0 && flashcardCurrentIndex < flashcardDeck.length) {
+          const data = {
+            tab: 'flashcard',
+            type: 'flashcard',
+            scope: flashcardCurrentScope,
+            deck: flashcardDeck,
+            currentIndex: flashcardCurrentIndex,
+            known: flashcardKnown,
+            unknown: flashcardUnknown,
+            savedAt: Date.now()
+          };
+          localStorage.setItem(SESSION_KEYS.flashcard, JSON.stringify(data));
+          localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+          saveStudyItemProgress('flashcard', flashcardCurrentScope, {
+            index: flashcardCurrentIndex,
+            total: flashcardDeck.length,
+            deck: flashcardDeck,
+            known: flashcardKnown,
+            unknown: flashcardUnknown
+          });
+        }
       }
     } catch (e) {
       console.warn('Failed to save learning session:', e);
@@ -781,6 +804,8 @@
   }
 
   function restoreActiveLearningSession(targetType) {
+    if (isRestoringSession) return false;
+    isRestoringSession = true;
     try {
       let data = null;
       if (targetType && SESSION_KEYS[targetType]) {
@@ -899,10 +924,10 @@
           userAnswers: data.userAnswers || {},
           isRetry: false
         };
-        switchTab('quiz');
         document.getElementById('quizSetupCard')?.classList.add('hidden');
         document.getElementById('quizResultCard')?.classList.add('hidden');
         document.getElementById('quizActiveCard')?.classList.remove('hidden');
+        switchTab('quiz', true);
         renderCurrentStandardQuestion();
         showToast(`📍 풀던 퀴즈(${activeQuiz.currentIndex + 1}/${activeQuiz.questionList.length}번)로 바로 이어졌습니다!`);
         return true;
@@ -923,10 +948,10 @@
           userAnswers: data.userAnswers || {},
           isRetry: false
         };
-        switchTab('cloze-quiz');
         document.getElementById('clozeSetupCard')?.classList.add('hidden');
         document.getElementById('clozeResultCard')?.classList.add('hidden');
         document.getElementById('clozeActiveCard')?.classList.remove('hidden');
+        switchTab('cloze-quiz', true);
         renderCurrentClozeQuestion();
         showToast(`📍 풀던 문장 빈칸(${activeClozeQuiz.currentIndex + 1}/${activeClozeQuiz.questionList.length}번)으로 바로 이어졌습니다!`);
         return true;
@@ -947,9 +972,9 @@
           answered: data.answered || false,
           userAnswers: data.userAnswers || {}
         };
-        switchTab('paraphrase-quiz');
         document.getElementById('paraSetupCard')?.classList.add('hidden');
         document.getElementById('paraActiveCard')?.classList.remove('hidden');
+        switchTab('paraphrase-quiz', true);
         renderCurrentParaQuestion();
         showToast(`📍 풀던 패러프레이징(${activeQuiz.currentIndex + 1}/${activeQuiz.questionList.length}번)으로 바로 이어졌습니다!`);
         return true;
@@ -964,16 +989,18 @@
         flashcardKnown = data.known || [];
         flashcardUnknown = data.unknown || [];
         flashcardIsFlipped = false;
-        switchTab('flashcard');
         document.getElementById('flashcardSetupCard')?.classList.add('hidden');
         document.getElementById('flashcardResultCard')?.classList.add('hidden');
         document.getElementById('flashcardActiveCard')?.classList.remove('hidden');
+        switchTab('flashcard', true);
         renderCurrentFlashcard();
         showToast(`📍 보던 플래시카드(${flashcardCurrentIndex + 1}/${flashcardDeck.length}번)로 바로 이어졌습니다!`);
         return true;
       }
     } catch (e) {
       console.warn('Failed to restore learning session:', e);
+    } finally {
+      isRestoringSession = false;
     }
     return false;
   }
@@ -1117,8 +1144,15 @@
   // --------------------------------------------------------------------------
   // 3. UI 탭 전환 & 모달 제어
   // --------------------------------------------------------------------------
-  window.switchTab = function (tabId) {
-    saveCurrentLearningSession();
+  window.switchTab = function (tabId, skipRestore = false) {
+    const prevTab = currentTab;
+    if (!skipRestore && !isRestoringSession && prevTab !== tabId) {
+      saveCurrentLearningSession(prevTab);
+      clearQuizTimer();
+      try {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      } catch (e) {}
+    }
     currentTab = tabId;
     document.querySelectorAll('.nav-tab').forEach(btn => {
       const active = (btn.dataset.tab === tabId);
@@ -1135,6 +1169,8 @@
         section.classList.toggle('hidden', t !== tabId);
       }
     });
+
+    if (skipRestore || isRestoringSession) return;
 
     if (tabId === 'list') {
       renderWordList();
@@ -1486,16 +1522,16 @@
     closeModal('studyMatrixActionModal');
     const normDay = normalizeDayName(day);
     if (type === 'standard') {
-      switchTab('quiz');
+      switchTab('quiz', true);
       startStandardQuiz(normDay);
     } else if (type === 'cloze') {
-      switchTab('cloze-quiz');
+      switchTab('cloze-quiz', true);
       startClozeQuiz(normDay);
     } else if (type === 'flashcard') {
-      switchTab('flashcard');
+      switchTab('flashcard', true);
       startFlashcard(normDay, false);
     } else if (type === 'paraphrase') {
-      switchTab('paraphrase-quiz');
+      switchTab('paraphrase-quiz', true);
       startParaphraseQuiz(normDay);
     }
   };
